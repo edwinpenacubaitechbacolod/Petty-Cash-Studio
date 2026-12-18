@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#25394b">
-  <meta name="description" content="Bacolod Warehouse petty cash liquidation — scan supporting documents, review entries, and export a two-tab Excel report.">
+  <meta name="description" content="Bacolod Warehouse petty cash liquidation — attach supporting documents, enter transactions manually, and export a two-tab Excel report.">
   <title>Bacolod Warehouse | Petty Cash Studio</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -326,14 +326,6 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
 .document-card .thumb .receipt-preview-trigger:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .document-card .thumb .receipt-preview-trigger .preview-indicator{position:static;background:#f9fcfbef;color:#295748;border:1px solid #d4e6dc;padding:4px 7px;border-radius:4px;font:700 10px/1.4 var(--sans);box-shadow:0 1px 3px #1c3f4310}
 .doc-status{display:block;min-height:0;color:#56697a;margin:6px 0}
-.doc-status[data-scan-state="working"]{color:#926116;font-weight:700}
-.doc-status[data-scan-state="problem"]{color:#a64040;font-weight:700}
-.doc-status[data-scan-state="ready"]{color:#176a56;font-weight:700}
-.doc-scan-progress{display:block;width:100%;height:4px;border:0;border-radius:4px;overflow:hidden;appearance:none;margin:1px 0 9px;accent-color:var(--accent);background:#e6edeb}
-.doc-scan-progress::-webkit-progress-bar{background:#e6edeb}
-.doc-scan-progress::-webkit-progress-value{background:var(--accent)}
-.doc-scan-progress::-moz-progress-bar{background:var(--accent)}
-.doc-scan-progress:not([value]){appearance:auto}
 #receiptViewer{border:1px solid var(--line);border-radius:9px;padding:0;margin:auto;width:min(1000px,calc(100% - 28px));max-width:none;max-height:90vh;max-height:90dvh;background:white;color:var(--ink);box-shadow:0 18px 55px #14283d40}
 #receiptViewer::backdrop{background:#172b3bc0}
 .receipt-viewer-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);background:#fff}
@@ -381,12 +373,13 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
   .stat strong,.stat.accent strong{font-size:21px}
   .receipt-viewer-head h2{font-size:12px}
 }
-@media(prefers-reduced-motion:reduce){.doc-scan-progress{transition:none}}
+
+
+#details .fields-grid label:last-child{grid-column:1/-1}
   </style>
-  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
-  <script defer src="app.js"></script>
+  <script defer src="app.js?v=manual-20261218"></script>
 </head>
 <body>
   <div class="shell">
@@ -412,7 +405,7 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
       </header>
       <section class="hero">
         <div class="eyebrow"><span class="eyebrow-line"></span> BACOLOD WAREHOUSE OPERATIONS</div>
-        <div class="hero-main"><div><h1>Petty Cash <em>Studio.</em></h1><p>From supporting documents to liquidation report. Upload, verify, and export your Excel file in one workspace.</p></div><div class="hero-mark" aria-hidden="true"><svg viewBox="0 0 140 140"><rect x="26" y="13" width="88" height="114" rx="12" fill="none" stroke="currentColor" stroke-width="3"/><path d="M43 42h52M43 59h52M43 76h33M43 99l12 12 27-29" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+        <div class="hero-main"><div><h1>Petty Cash <em>Studio.</em></h1><p>Attach supporting documents, enter expenses manually, and export your Excel report.</p></div><div class="hero-mark" aria-hidden="true"><svg viewBox="0 0 140 140"><rect x="26" y="13" width="88" height="114" rx="12" fill="none" stroke="currentColor" stroke-width="3"/><path d="M43 42h52M43 59h52M43 76h33M43 99l12 12 27-29" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
       </section>
 
       <div class="stat-grid">
@@ -428,41 +421,41 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
           <label>Period from<input id="periodFrom" type="date"></label>
           <label>Period to<input id="periodTo" type="date"></label>
           <label>Prepared by<input id="preparedBy" value="EDWIN PENACUBA JR." autocomplete="off"></label>
-          <label>Default payee (optional)<input id="defaultPayee" placeholder="Applied to newly added receipts"></label>
+          <input id="defaultPayee" type="hidden" value="">
           <label>Approver names (optional)<input id="approvers" placeholder="Separate names with a comma"></label>
         </div>
       </section>
 
       <section id="documents" class="panel">
-        <div class="section-heading"><div><div class="number-label">02 / COLLECT & SCAN</div><h2>Supporting documents</h2><p>Upload scanned vouchers, invoices, receipts, or PDF documents.</p></div><span class="tag">PNG · JPG · WEBP · PDF</span></div>
+        <div class="section-heading"><div><div class="number-label">02 / ATTACH DOCUMENTS</div><h2>Supporting documents</h2><p>Upload scanned vouchers, invoices, receipts, or PDF documents.</p></div><span class="tag">PNG · JPG · WEBP · PDF</span></div>
         <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose documents to upload">
           <div class="upload-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></div>
-          <strong>Drop your supporting files here</strong><p>or <u>browse your computer</u> to select multiple documents</p><small>Receipts are scanned locally using OCR. Handwritten fields may need correction.</small>
+          <strong>Drop your supporting files here</strong><p>or <u>browse your computer</u> to select multiple documents</p><small>Documents only. No transaction fields are filled automatically.</small>
           <input id="fileInput" type="file" multiple accept=".pdf,image/png,image/jpeg,image/webp" hidden>
         </div>
         <div class="document-toolbar"><div id="scanMessage" class="subtle">No documents added yet.</div><div><button id="addManual" class="button secondary" type="button">+ Add manual entry</button><button id="clearDocs" class="button text-button" type="button">Clear documents</button></div></div>
         <div class="documents" id="documentList"></div>
-        <div class="notice"><span class="notice-icon">i</span><p><strong>Combined scans are supported.</strong> If one image contains several receipts, use <strong>Crop receipt</strong> to scan each part separately. All original uploads remain available for the Attachments tab.</p></div>
+        <div class="notice"><span class="notice-icon">i</span><p><strong>Combined scans are supported.</strong> Use <strong>Crop receipt</strong> to inspect each receipt separately. Choose <strong>+ Entry</strong> when you want to enter details. Original uploads remain in the Attachments tab.</p></div>
       </section>
 
       <section id="entries" class="panel">
-        <div class="section-heading"><div><div class="number-label">03 / VERIFY & CORRECT</div><h2>Liquidation entries</h2><p>Review extracted values. Leave any unavailable field blank.</p></div><span class="tag" id="reviewCount">0 entries to review</span></div>
-        <div class="review-help"><span>✓</span> We never automatically invent TINs, OR/SI numbers, payees, VAT, or missing amounts. VAT fields only populate when they appear on the document.</div>
-        <div class="table-scroller" role="region" aria-label="Liquidation entries, scrollable spreadsheet" tabindex="0"><table class="entry-table"><thead><tr><th>#</th><th>Date</th><th>Payee</th><th>Company name</th><th>TIN</th><th>OR / SI no.</th><th>Total (₱)</th><th>12% VAT (₱)</th><th>Without VAT (₱)</th><th>Particulars</th><th>Action</th></tr></thead><tbody id="entryRows"><tr><td colspan="11" class="empty-table">No transactions yet. Upload a document or add an entry manually.</td></tr></tbody></table></div>
+        <div class="section-heading"><div><div class="number-label">03 / MANUAL ENTRY</div><h2>Liquidation entries</h2><p>Enter transaction details manually. Leave unavailable fields blank.</p></div><span class="tag" id="reviewCount">0 entries to review</span></div>
+        <div class="review-help"><span>✓</span> Enter only verified receipt details. TIN, OR/SI, payee, VAT, and amounts remain blank until you fill them in.</div>
+        <div class="table-scroller" role="region" aria-label="Liquidation entries, scrollable spreadsheet" tabindex="0"><table class="entry-table"><thead><tr><th>#</th><th>Date</th><th>Payee</th><th>Company name</th><th>TIN</th><th>OR / SI no.</th><th>Total (₱)</th><th>12% VAT (₱)</th><th>Without VAT (₱)</th><th>Particulars</th><th>Action</th></tr></thead><tbody id="entryRows"><tr><td colspan="11" class="empty-table">No transactions yet. Choose + Entry on a document or add a manual entry.</td></tr></tbody></table></div>
         <div class="entry-footer"><button id="addEntry" class="button secondary" type="button">+ Add another entry</button><div>Total amount <strong id="tableTotal">₱0.00</strong></div></div>
       </section>
 
       <section id="export" class="panel export-panel">
         <div class="section-heading"><div><div class="number-label">04 / GENERATE REPORT</div><h2>Your finished Excel report</h2><p>One workbook, two tabs—liquidation data and supporting documents.</p></div><span class="ready-indicator"><span></span> Ready when you are</span></div>
         <div class="export-grid"><div class="export-description"><div class="workbook-icon">X</div><div><strong>Petty Cash Liquidation.xlsx</strong><p><span>Tab 1</span> Liquidation details, totals & prepared-by line<br><span>Tab 2</span> Uploaded receipts, invoices & vouchers</p></div></div><button id="downloadXlsx" class="button primary" type="button">Generate Excel <span>↗</span></button></div>
-        <div class="export-bottom"><p>Export includes only the values you reviewed. Missing data stays blank. Digital approval signatures are not copied from your old report.</p><div><button id="saveDraft" class="button text-button" type="button">↓ Save draft</button><button id="loadDraft" class="button text-button" type="button">↑ Load draft</button><input id="draftInput" type="file" accept=".json" hidden></div></div>
+        <div class="export-bottom"><p>Export uses your entered values. Missing data stays blank. Digital approval signatures are not copied from your old report.</p><div><button id="saveDraft" class="button text-button" type="button">↓ Save draft</button><button id="loadDraft" class="button text-button" type="button">↑ Load draft</button><input id="draftInput" type="file" accept=".json" hidden></div></div>
       </section>
       <footer>© 2026 Bacolod Warehouse · Petty Cash Studio <span>Prepared for warehouse liquidation reporting</span></footer>
     </main>
   </div>
 
   <div class="modal" id="cropModal" role="dialog" aria-modal="true" aria-labelledby="cropTitle" hidden>
-    <div class="modal-card"><div class="modal-head"><div><div class="number-label">DOCUMENT SELECTION</div><h2 id="cropTitle">Crop an individual receipt</h2></div><button id="closeCrop" class="close-modal" aria-label="Close crop editor">×</button></div><p>Drag a rectangle around one receipt. The selected area becomes a new entry; your original upload remains in Attachments.</p><div class="crop-wrap"><canvas id="cropCanvas"></canvas></div><div class="modal-actions"><span id="cropHint">Drag to select a receipt</span><button id="cropAccept" class="button primary" disabled>Scan selected receipt</button></div></div>
+    <div class="modal-card"><div class="modal-head"><div><div class="number-label">DOCUMENT SELECTION</div><h2 id="cropTitle">Crop an individual receipt</h2></div><button id="closeCrop" class="close-modal" aria-label="Close crop editor">×</button></div><p>Drag a rectangle around one receipt. Save it as a working copy for manual entry; your original upload remains in Attachments.</p><div class="crop-wrap"><canvas id="cropCanvas"></canvas></div><div class="modal-actions"><span id="cropHint">Drag to select a receipt</span><button id="cropAccept" class="button primary" disabled>Save cropped receipt</button></div></div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <dialog id="receiptViewer" aria-labelledby="receiptViewerTitle">
@@ -618,10 +611,7 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
       });
     }
 
-    // Existing app-generated OCR status text is authoritative. Show real progress only when reported.
-    const working = /\b(scanning|processing|recognizing|recognising|extracting|loading|rendering|initializing|initialising|uploading|analyzing|analysing|preparing|running|queued|in progress)\b/i;
-    const problem = /\b(error|failed|failure|unable|could not|cancelled|canceled)\b/i;
-    const complete = /\b(complete(?:d)?|finished|ready|scanned|extracted|success(?:ful(?:ly)?)?)\b/i;
+    // Enhance the existing attachment thumbnails without changing entered data.
     function enhanceDocumentCards() {
       documents.querySelectorAll(".document-card").forEach(card => {
         const thumb = card.querySelector(".thumb");
@@ -646,24 +636,6 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
         const status = card.querySelector(".doc-status");
         if (!status) return;
         if (!status.hasAttribute("aria-live")) status.setAttribute("aria-live", "polite");
-        const text = status.textContent.trim();
-        const match = text.match(/\b(\d{1,3}(?:\.\d+)?)\s*%/);
-        const reportsProgress = /\bOCR\b/i.test(text) && match && Number(match[1]) < 100;
-        const state = problem.test(text) ? "problem" : complete.test(text) ? "ready" : (working.test(text) || reportsProgress) ? "working" : "neutral";
-        if (status.dataset.scanState !== state) status.dataset.scanState = state;
-        let progress = card.querySelector(".doc-scan-progress");
-        if (state === "working") {
-          if (!progress) {
-            progress = document.createElement("progress");
-            progress.className = "doc-scan-progress";
-            progress.max = 100;
-            progress.setAttribute("aria-label", "Document scanning progress");
-            status.after(progress);
-          }
-          if (match && Number(match[1]) <= 100) progress.value = Number(match[1]);
-          else progress.removeAttribute("value");
-          progress.hidden = false;
-        } else if (progress) progress.hidden = true;
       });
     }
     const observer = new MutationObserver(enhanceDocumentCards);
