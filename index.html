@@ -376,6 +376,39 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
 
 
 #details .fields-grid label:last-child{grid-column:1/-1}
+
+/* Full-width receipt rail: the form no longer grows taller as documents are added. */
+#attachmentShelf{grid-column:1/-1;min-width:0;padding:11px 13px 10px}
+#attachmentShelf:has(#documentList:empty){display:none}
+.attachment-shelf-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.attachment-shelf-head h2{margin:0;color:var(--ink);font:800 15px/1.3 var(--display);letter-spacing:-.015em}
+.attachment-controls{display:flex;align-items:center;gap:4px}
+.attachment-controls .rail-arrow{min-height:28px;width:30px;padding:0;font-size:22px;font-weight:650;line-height:1}
+#attachmentShelf .attachment-rail{
+  display:grid;grid-template-columns:none;grid-template-rows:minmax(0,auto);
+  grid-auto-flow:column;grid-auto-columns:clamp(192px,calc((100% - 32px)/5),235px);
+  align-items:stretch;max-width:100%;min-width:0;gap:8px;
+  overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;scroll-padding-inline:1px;
+  overscroll-behavior-x:contain;padding:1px 1px 6px;scrollbar-width:thin;scrollbar-color:#adbdc7 #eef2f5
+}
+#attachmentShelf .document-card{scroll-snap-align:start;min-width:0;max-width:100%}
+#attachmentShelf .document-card .thumb{height:108px;position:relative;min-height:0}
+#attachmentShelf .document-card .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;min-width:0;min-height:0}
+#attachmentShelf .document-card .thumb>span{display:none}
+#attachmentShelf .document-card .info{display:flex;flex:1;flex-direction:column;padding:8px}
+#attachmentShelf .doc-title{font-size:12px}
+#attachmentShelf .doc-status{font-size:10px;margin:4px 0 7px;min-height:14px}
+#attachmentShelf .doc-actions{margin-top:auto;gap:4px}
+#attachmentShelf .doc-actions button{font-size:10px;padding:4px 6px;min-height:28px}
+#attachmentShelf .attachment-rail:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:760px){
+  #attachmentShelf{padding:10px 11px 8px}
+  #attachmentShelf .attachment-rail{grid-auto-columns:min(72vw,220px)}
+  #attachmentShelf .document-card .thumb{height:104px}
+  #attachmentShelf .doc-actions button{min-height:34px;font-size:11px}
+  .attachment-controls .rail-arrow{min-height:34px;width:34px}
+}
+
   </style>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
@@ -434,8 +467,18 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
           <input id="fileInput" type="file" multiple accept=".pdf,image/png,image/jpeg,image/webp" hidden>
         </div>
         <div class="document-toolbar"><div id="scanMessage" class="subtle">No documents added yet.</div><div><button id="addManual" class="button secondary" type="button">+ Add manual entry</button><button id="clearDocs" class="button text-button" type="button">Clear documents</button></div></div>
-        <div class="documents" id="documentList"></div>
         <div class="notice"><span class="notice-icon">i</span><p><strong>Combined scans are supported.</strong> Use <strong>Crop receipt</strong> to inspect each receipt separately. Choose <strong>+ Entry</strong> when you want to enter details. Original uploads remain in the Attachments tab.</p></div>
+      </section>
+
+      <section id="attachmentShelf" class="panel attachment-shelf" aria-labelledby="attachmentShelfTitle">
+        <div class="attachment-shelf-head">
+          <h2 id="attachmentShelfTitle">Uploaded receipts</h2>
+          <div id="attachmentRailControls" class="attachment-controls" hidden>
+            <button type="button" class="button secondary rail-arrow" id="attachmentPrevious" aria-label="Scroll receipts left" title="Previous receipts">‹</button>
+            <button type="button" class="button secondary rail-arrow" id="attachmentNext" aria-label="Scroll receipts right" title="More receipts">›</button>
+          </div>
+        </div>
+        <div class="documents attachment-rail" id="documentList" tabindex="0" role="region" aria-label="Uploaded receipt previews, horizontally scrollable"></div>
       </section>
 
       <section id="entries" class="panel">
@@ -483,6 +526,8 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
     const navLinks = Array.from(document.querySelectorAll('.steps a[href^="#"]'));
     const sections = navLinks.map(link => $(link.getAttribute("href").slice(1))).filter(Boolean);
     const documents = $("documentList"), viewer = $("receiptViewer"), viewerImage = $("receiptViewerImage");
+    const shelf = $("attachmentShelf"), railControls = $("attachmentRailControls");
+    const railPrevious = $("attachmentPrevious"), railNext = $("attachmentNext");
     const viewerTitle = $("receiptViewerTitle"), viewerClose = $("receiptViewerClose");
     const viewerZoom = $("receiptViewerZoom"), viewerWrap = $("receiptViewerWrap"), viewerError = $("receiptViewerError");
     if (!total || !quickTotal || !exportButton || !quickExport || !toolbar || !sidebar || !documents) return;
@@ -542,6 +587,12 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
           if (rect.top > nearest + 2 || (Math.abs(rect.top - nearest) <= 2 && section.id === activeId)) {
             nearest = rect.top; target = section;
           }
+        }
+      }
+      if (shelf && !shelf.hidden) {
+        const shelfRect = shelf.getBoundingClientRect();
+        if (shelfRect.height > 0 && shelfRect.top <= line && shelfRect.bottom > line) {
+          target = sections.find(section => section.id === "documents") || target;
         }
       }
       // At the bottom the export card may not reach the top of the viewport.
@@ -611,6 +662,29 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
       });
     }
 
+    // Keep the uploaded receipt rail compact, including empty and overflow states.
+    function syncReceiptRail() {
+      if (!shelf || !railControls || !railPrevious || !railNext) return;
+      const hasCards = !!documents.querySelector(".document-card");
+      shelf.hidden = !hasCards;
+      const maxScroll = Math.max(0, documents.scrollWidth - documents.clientWidth);
+      railControls.hidden = !hasCards || maxScroll < 2;
+      railPrevious.disabled = documents.scrollLeft <= 2;
+      railNext.disabled = documents.scrollLeft >= maxScroll - 2;
+    }
+    function scrollReceiptRail(direction) {
+      const card = documents.querySelector(".document-card");
+      const distance = card ? card.getBoundingClientRect().width + 8 : 210;
+      documents.scrollBy({left: direction * distance, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+    }
+    if (railPrevious && railNext) {
+      railPrevious.addEventListener("click", () => scrollReceiptRail(-1));
+      railNext.addEventListener("click", () => scrollReceiptRail(1));
+      documents.addEventListener("scroll", syncReceiptRail, {passive:true});
+      window.addEventListener("resize", syncReceiptRail, {passive:true});
+      if (typeof ResizeObserver !== "undefined") new ResizeObserver(syncReceiptRail).observe(documents);
+    }
+
     // Enhance the existing attachment thumbnails without changing entered data.
     function enhanceDocumentCards() {
       documents.querySelectorAll(".document-card").forEach(card => {
@@ -637,6 +711,7 @@ html{scroll-padding-top:calc(var(--nav-offset) + var(--toolbar-height) + 12px)}
         if (!status) return;
         if (!status.hasAttribute("aria-live")) status.setAttribute("aria-live", "polite");
       });
+      syncReceiptRail();
     }
     const observer = new MutationObserver(enhanceDocumentCards);
     observer.observe(documents, { childList: true, subtree: true, characterData: true });
