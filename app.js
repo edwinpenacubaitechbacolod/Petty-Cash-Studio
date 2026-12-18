@@ -1,9 +1,9 @@
 /* Bacolod Warehouse Petty Cash Studio.
-   All document processing and spreadsheet creation happen in the browser. */
+   Supporting documents are processed locally. Transaction data is entered manually. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const state = { documents: [], entries: [], queue: [], scanning: false, cropping: null };
+  const state = { documents: [], entries: [], cropping: null, imports: 0 };
   const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
   const newId = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const html = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -23,7 +23,7 @@
     };
   }
   function blankEntry(sourceId = '') {
-    return { id:newId(), sourceId, date:'', payee:details().defaultPayee, company:'', tin:'', receipt:'', amount:'', vat:'', net:'', particulars:'' };
+    return { id:newId(), sourceId, date:'', payee:'', company:'', tin:'', receipt:'', amount:'', vat:'', net:'', particulars:'' };
   }
   function fmt(value) { return money.format(safeNum(value)); }
   function summary() {
@@ -37,7 +37,7 @@
   function renderEntries() {
     const tbody = $('entryRows');
     if (!state.entries.length) {
-      tbody.innerHTML = '<tr><td colspan="11" class="empty-table">No transactions yet. Upload a document or add an entry manually.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="11" class="empty-table">No transactions yet. Choose + Entry on a document or add a manual entry.</td></tr>';
       summary(); return;
     }
     const fields = [
@@ -50,12 +50,13 @@
   }
   function renderDocuments() {
     const docs = state.documents;
-    $('documentList').innerHTML = docs.map(d => `<article class="document-card" data-document="${html(d.id)}"><div class="thumb"><img src="${d.dataUrl}" alt="Preview of ${html(d.name)}"><span>${d.attachment ? 'Supporting document' : 'Crop / working copy'}</span></div><div class="info"><div class="doc-title" title="${html(d.name)}">${html(d.name)}</div><div class="doc-status">${html(d.status || 'Ready for review')}</div><div class="doc-actions"><button data-action="add">+ Entry</button><button data-action="crop">▣ Crop receipt</button><button data-action="remove" class="remove">Remove</button></div></div></article>`).join('');
-    if (!docs.length) $('scanMessage').textContent = 'No documents added yet.';
-    else $('scanMessage').textContent = `${docs.filter(d => d.attachment).length} supporting document(s) added. Click a preview to inspect it.`;
+    $('documentList').innerHTML = docs.map(d => `<article class="document-card" data-document="${html(d.id)}"><div class="thumb"><img src="${html(d.dataUrl)}" alt="Preview of ${html(d.name)}"><span>${d.attachment ? 'Supporting document' : 'Crop / working copy'}</span></div><div class="info"><div class="doc-title" title="${html(d.name)}">${html(d.name)}</div><div class="doc-status">${html(d.status || documentStatus(d.attachment))}</div><div class="doc-actions"><button data-action="add">+ Entry</button><button data-action="crop">▣ Crop receipt</button><button data-action="remove" class="remove">Remove</button></div></div></article>`).join('');
+    const count = docs.filter(d => d.attachment).length;
+    const message = count ? `${count} supporting document(s) added. Choose + Entry to enter details.` : (docs.length ? 'Working copies available. Choose + Entry to enter details.' : 'No documents added yet.');
+    $('scanMessage').textContent = state.imports ? 'Preparing attachments… ' + message : message;
     summary();
   }
-  function setDocumentStatus(doc, status) { doc.status = status; renderDocuments(); }
+  function documentStatus(attachment) { return attachment ? 'Ready · supporting document' : 'Ready · cropped working copy'; }
   function imageSize(src) {
     return new Promise((resolve,reject) => { const im = new Image(); im.onload=()=>resolve({width:im.naturalWidth,height:im.naturalHeight}); im.onerror=reject; im.src=src; });
   }
@@ -72,20 +73,18 @@
       }; im.onerror=reject; im.src=src;
     });
   }
-  async function addDocument(dataUrl, name, attachment=true, scan=true) {
+  // Adding an attachment or crop never creates or fills a liquidation entry.
+  async function addDocument(dataUrl, name, attachment=true) {
     const size=await imageSize(dataUrl);
-    const doc={id:newId(),name,dataUrl,width:size.width,height:size.height,attachment,status:scan?'Queued for OCR':'Awaiting entry',ocrText:''};
+    const doc={id:newId(),name,dataUrl,width:size.width,height:size.height,attachment,status:documentStatus(attachment)};
     state.documents.push(doc);
-    if(scan) {
-      const entry=blankEntry(doc.id);state.entries.push(entry);renderEntries();
-      state.queue.push({docId:doc.id,entryId:entry.id});
-    }
     renderDocuments();
-    if(scan) void pumpOCR();
     return doc;
   }
   async function handleFiles(files) {
-    let failed=0;
+    if (!files.length) return;
+    let failed=0;state.imports++;renderDocuments();
+    try {
     for(const file of files) {
       if(file.size>45*1024*1024){toast(`${file.name}: file too large (45 MB max).`,true);failed++;continue;}
       try {
@@ -107,80 +106,8 @@
         } else {toast(`Unsupported file type: ${file.name}`,true);failed++;}
       } catch(err) {console.error(err);toast(`Could not read ${file.name}: ${err.message}`,true);failed++;}
     }
-    if(files.length && failed<files.length) toast('Documents added. Please review the scanned values before export.');
-  }
-  // Conservative OCR. Missing / ambiguous fields deliberately stay blank.
-  function parseDate(text) {
-    const found=[];let match;
-    const numeric=/\b(\d{1,4})[\/-](\d{1,2})[\/-](\d{2,4})\b/g;
-    while((match=numeric.exec(text))) {
-      let [,a,b,c]=match; let year,month,day;
-      if(a.length===4){year=+a;month=+b;day=+c;}else{year=+c;year=year<100?2000+year:year;month=+a;day=+b;}
-      if(year<2024||year>new Date().getFullYear()+2||month<1||month>12||day<1||day>31)continue;
-      const dt=new Date(Date.UTC(year,month-1,day));if(dt.getUTCMonth()!==month-1||dt.getUTCDate()!==day)continue;
-      const context=text.slice(Math.max(0,match.index-25),match.index).toUpperCase();
-      let priority=/DATE|TRANS|ISSUED|PAYMENT/.test(context)?3:1;
-      if(/EXPIRY|PERMIT|BIR|PTU|AUTHORITY/.test(context))priority=-1;
-      found.push({date:`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`,priority,index:match.index});
-    }
-    const months={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,OCT:10,NOV:11,DEC:12};
-    const words=/\b(JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUN(?:E)?|JUL(?:Y)?|AUG(?:UST)?|SEP(?:T(?:EMBER)?)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)\.?\s*(\d{1,2})(?:,|\s)+\s*(20\d{2})\b/ig;
-    while((match=words.exec(text))) {const mo=months[match[1].slice(0,3).toUpperCase()]; if(mo && +match[2]<=31)found.push({date:`${match[3]}-${String(mo).padStart(2,'0')}-${match[2].padStart(2,'0')}`,priority:2,index:match.index});}
-    found.sort((a,b)=>b.priority-a.priority||a.index-b.index);
-    return found[0]?.date||'';
-  }
-  function oneLabeledAmount(text, label) {
-    const m=text.match(new RegExp(label+'(?:\\s*\\([A-Z]\\))?\\s*[:.\\-]?\\s*(?:PHP|PHP\\.|P|₱)?\\s*([\\d,]+(?:\\.\\d{1,2})?)','im'));
-    return m ? Number(m[1].replace(/,/g,'')) : null;
-  }
-  function parseDocument(text) {
-    const lines=text.split(/\r?\n/).map(compact).filter(Boolean);
-    const caps=text.toUpperCase();
-    const result={date:parseDate(text),payee:'',company:'',tin:'',receipt:'',amount:'',vat:'',net:'',particulars:''};
-    const tinMatch=caps.match(/(?:VAT\s*REG\.?\s*)?TIN\s*(?:NO\.?|#|:|-)?\s*([\d]{3}[\s-]?[\d]{3}[\s-]?[\d]{3}[\s-]?[\d]{4,5})/);
-    if(tinMatch)result.tin=tinMatch[1].replace(/\s/g,'-');
-    const receiptPatterns=[/(?:INV\s*#|INV(?:OICE)?\s*(?:NO|NUMBER|#))\s*[:.#-]?\s*([A-Z]?\s?\d{4,11})/i,/(?:OR|S\.?I\.?)\s*(?:NO\.?|#)\s*[:.#-]?\s*([A-Z]?\s?\d{4,11})/i];
-    for(const p of receiptPatterns){const m=text.match(p);if(m){result.receipt=compact(m[1]);break;}}
-    const isVoucher=/PETTY\s+CASH\s+VOUCHER/i.test(text);
-    if(!isVoucher) {
-      const skip=/\b(INVOICE|RECEIPT|CASH SALES|VAT|AMOUNT|DATE|SOLD|TRANSACTION|TOTAL|PHILIPPINES|BIR|MABINI|BRGY|STREET|BACOLOD CITY)\b/i;
-      const candidate=lines.slice(0,9).find(line=>line.length>6&&line.length<70&&/[A-Z]{3}/i.test(line)&&!skip.test(line)&&!/^\W|^\d/.test(line));
-      if(candidate)result.company=candidate.toUpperCase();
-    }
-    const countVoucher=(caps.match(/PETTY\s+CASH\s+VOUCHER/g)||[]).length;
-    const totalLines=lines.filter(l=>/^\s*(?:GRAND\s+TOTAL|TOTAL\s+AMOUNT\s+DUE|TOTAL\s+DUE|AMOUNT\s+DUE|TOTAL\s*(?:SALES)?)\s*(?:(?:PHP|₱|P)\s*)?[\d,.]+\s*$/i.test(l));
-    const candidates=[];
-    for(const line of totalLines){const m=line.match(/(?:PHP|₱)?\s*([\d,]+\.\d{2}|\d{2,6})\s*$/i);if(m)candidates.push(Number(m[1].replace(/,/g,'')));}
-    if(countVoucher<=1 && candidates.length && new Set(candidates).size===1)result.amount=String(candidates[0]);
-    if(countVoucher===1 && !result.amount){const m=caps.match(/AMOUNT\s*\n?\s*([\d,]+(?:\.\d{2})?)/);if(m)result.amount=String(Number(m[1].replace(/,/g,'')));}
-    // Only explicitly itemized VAT values are copied; VAT is NOT inferred from total.
-    const vat=oneLabeledAmount(text,'(?:VAT\\s*\\(12%\\)|12%\\s*VAT|VAT\\s*AMOUNT|ADD\\s*VAT)');
-    const net=oneLabeledAmount(text,'(?:VATABLE\\s*(?:SALE|SALES)|NET\\s*OF\\s*VAT)');
-    if(vat!==null && vat>=0)result.vat=String(vat);
-    if(net!==null && net>=0)result.net=String(net);
-    const vocab=[['PORTER TIP','PORTER TIP'],['ALLOWANCE','ALLOWANCE'],['TRICYCLE FARE','TRICYCLE FARE'],['TERMINAL FEE','TERMINAL FEE'],['FREIGHT','FREIGHT'],['DIESEL','DIESEL REFILL'],['GASOLINE','GASOLINE REFILL'],['BUS FARE','BUS FARE'],['SIMCARD','SIM CARD']];
-    const hits=vocab.filter(([key])=>caps.includes(key));if(hits.length===1)result.particulars=hits[0][1];
-    return result;
-  }
-  async function pumpOCR() {
-    if(state.scanning)return;state.scanning=true;
-    let worker;
-    try {
-      while(state.queue.length) {
-        const {docId,entryId}=state.queue.shift();const doc=state.documents.find(d=>d.id===docId),entry=state.entries.find(e=>e.id===entryId);
-        if(!doc||!entry)continue;
-        if(!window.Tesseract){setDocumentStatus(doc,'OCR unavailable — please enter values manually.');continue;}
-        try {
-          if(!worker)worker=await window.Tesseract.createWorker('eng');
-          setDocumentStatus(doc,'Reading document…');
-          const result=await worker.recognize(doc.dataUrl);
-          doc.ocrText=result.data.text;
-          const extracted=parseDocument(doc.ocrText);
-          for(const [key,val] of Object.entries(extracted))if(val!=='' && entry[key]==='')entry[key]=val;
-          setDocumentStatus(doc,'OCR completed · verify all values');renderEntries();
-        }catch(err){console.error(err);setDocumentStatus(doc,'OCR failed · enter details manually');}
-      }
-    } finally {if(worker)await worker.terminate();state.scanning=false; if(state.queue.length)void pumpOCR();}
+    if(failed<files.length) toast('Supporting documents added. No entries were created.');
+    } finally {state.imports=Math.max(0,state.imports-1);renderDocuments();}
   }
   function dateForExcel(value) {
     if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
@@ -321,41 +248,42 @@
       const parsed=JSON.parse(await file.text());
       if(parsed.version!==1||!Array.isArray(parsed.documents)||!Array.isArray(parsed.entries))throw new Error('Not a Petty Cash Studio draft');
       if(!confirm('Replace this session with the selected saved draft?'))return;
-      state.documents=parsed.documents.filter(d=>d&&typeof d.dataUrl==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(d.dataUrl));
-      state.entries=parsed.entries.filter(e=>e&&e.id).map(e=>({...blankEntry(),...e}));state.queue=[];
+      state.documents=parsed.documents.filter(d=>d&&typeof d.dataUrl==='string'&&/^data:image\/(png|jpeg|webp);base64,/.test(d.dataUrl)).map(d=>({...d,status:documentStatus(d.attachment)}));
+      state.entries=parsed.entries.filter(e=>e&&e.id).map(e=>({...blankEntry(),...e}));
       const ids={reference:'reference',from:'periodFrom',to:'periodTo',preparedBy:'preparedBy',defaultPayee:'defaultPayee',approvers:'approvers'};
       for(const [key,id] of Object.entries(ids))$(id).value=parsed.details?.[key]||'';
       renderDocuments();renderEntries();toast('Draft restored. Review data before export.');
     }catch(err){toast(`Invalid draft: ${err.message}`,true);}
   }
   function setupCrop(doc) {
-    state.cropping={doc,rect:null,down:null};$('cropModal').hidden=false;$('cropAccept').disabled=true;
+    const crop={doc,rect:null,down:null};state.cropping=crop;$('cropModal').hidden=false;$('cropAccept').disabled=true;
     const im=new Image();im.onload=()=>{
+      if(state.cropping!==crop)return;
       const canvas=$('cropCanvas');canvas.width=Math.min(850,im.naturalWidth);canvas.height=Math.round(canvas.width*im.naturalHeight/im.naturalWidth);
-      state.cropping.image=im;drawCrop();
-    };im.src=doc.dataUrl;
+      crop.image=im;drawCrop();
+    };im.onerror=()=>{if(state.cropping===crop){$('cropModal').hidden=true;state.cropping=null;toast('Could not open receipt for cropping.',true);}};im.src=doc.dataUrl;
   }
   function drawCrop() {
     const c=$('cropCanvas'),ctx=c.getContext('2d'),crop=state.cropping;if(!crop?.image)return;
     ctx.clearRect(0,0,c.width,c.height);ctx.drawImage(crop.image,0,0,c.width,c.height);
     if(crop.rect){const {x,y,w,h}=crop.rect;ctx.fillStyle='rgba(25,60,60,.12)';ctx.fillRect(x,y,w,h);ctx.lineWidth=3;ctx.strokeStyle='#d4ec75';ctx.strokeRect(x,y,w,h);}
   }
-  function canvasPoint(evt) {const rect=$('cropCanvas').getBoundingClientRect();return{x:(evt.clientX-rect.left)*$('cropCanvas').width/rect.width,y:(evt.clientY-rect.top)*$('cropCanvas').height/rect.height};}
+  function canvasPoint(evt) {const canvas=$('cropCanvas'),rect=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(canvas.width,(evt.clientX-rect.left)*canvas.width/Math.max(1,rect.width))),y:Math.max(0,Math.min(canvas.height,(evt.clientY-rect.top)*canvas.height/Math.max(1,rect.height)))};}
   function cropMove(event) {
     const crop=state.cropping;if(!crop?.down)return;
     const p=canvasPoint(event);const x=Math.max(0,Math.min(crop.down.x,p.x)),y=Math.max(0,Math.min(crop.down.y,p.y));
     crop.rect={x,y,w:Math.abs(crop.down.x-p.x),h:Math.abs(crop.down.y-p.y)};drawCrop();
   }
   async function acceptCrop() {
-    const crop=state.cropping;if(!crop?.rect)return;
+    const crop=state.cropping;if(!crop?.rect||!crop.image)return;
     const {x,y,w,h}=crop.rect;if(w<20||h<20){toast('Choose a larger area.',true);return;}
     const factor=crop.image.naturalWidth/$('cropCanvas').width;
     const c=document.createElement('canvas');c.width=Math.round(w*factor);c.height=Math.round(h*factor);
     c.getContext('2d').drawImage(crop.image,x*factor,y*factor,w*factor,h*factor,0,0,c.width,c.height);
     const name=`${crop.doc.name} · cropped receipt`;
     $('cropModal').hidden=true;state.cropping=null;
-    await addDocument(c.toDataURL('image/png'),name,false,true);
-    toast('Cropped receipt added as a separate entry.');
+    try {await addDocument(c.toDataURL('image/png'),name,false);toast('Cropped working copy saved. Choose + Entry when ready.');}
+    catch(err){console.error(err);toast('Could not save cropped receipt.',true);}
   }
   function init() {
     const input=$('fileInput'),zone=$('dropzone');
@@ -383,18 +311,18 @@
       const doc=state.documents.find(d=>d.id===card.dataset.document);if(!doc)return;
       const btn=event.target.closest('[data-action]');
       if(!btn){window.open(doc.dataUrl,'_blank','noopener,noreferrer');return;}
-      if(btn.dataset.action==='add'){state.entries.push(blankEntry(doc.id));renderEntries();toast('Blank entry added for this document.');}
+      if(btn.dataset.action==='add'){state.entries.push(blankEntry(doc.id));renderEntries();$('entries').scrollIntoView({behavior:'smooth'});toast('Blank entry added for this document. Enter the details manually.');}
       if(btn.dataset.action==='crop')setupCrop(doc);
       if(btn.dataset.action==='remove'){
         if(state.entries.some(e=>e.sourceId===doc.id)&&!confirm('Remove document? Linked entries will remain, but the source image will be removed.'))return;
-        state.documents=state.documents.filter(d=>d.id!==doc.id);state.queue=state.queue.filter(q=>q.docId!==doc.id);renderDocuments();
+        state.documents=state.documents.filter(d=>d.id!==doc.id);renderDocuments();
       }
     });
     $('clearDocs').addEventListener('click',()=>{if(!state.documents.length)return;
       if(!confirm('Remove all supporting documents? Your liquidation entries will remain.'))return;
-      state.documents=[];state.queue=[];renderDocuments();
+      state.documents=[];renderDocuments();
     });
-    $('cropCanvas').addEventListener('pointerdown',e=>{if(!state.cropping)return;$('cropCanvas').setPointerCapture(e.pointerId);state.cropping.down=canvasPoint(e);state.cropping.rect=null;});
+    $('cropCanvas').addEventListener('pointerdown',e=>{if(!state.cropping?.image)return;$('cropCanvas').setPointerCapture(e.pointerId);state.cropping.down=canvasPoint(e);state.cropping.rect=null;});
     $('cropCanvas').addEventListener('pointermove',cropMove);
     $('cropCanvas').addEventListener('pointerup',e=>{cropMove(e);if(state.cropping)state.cropping.down=null;$('cropAccept').disabled=!state.cropping?.rect||state.cropping.rect.w<20||state.cropping.rect.h<20;});
     $('closeCrop').addEventListener('click',()=>{$('cropModal').hidden=true;state.cropping=null;});
@@ -409,6 +337,6 @@
     renderDocuments();renderEntries();
   }
   init();
-  // Expose pure parsing helpers for automated smoke tests, never document data.
-  window.PettyCashTest={parseDocument,parseDate,reportPeriod};
+  // Expose the pure report-period formatter for automated smoke tests.
+  window.PettyCashTest={reportPeriod};
 })();
